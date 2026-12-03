@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — my-seo</title>
+<meta name="description" content="my-seo dashboard: keyword, audit, backlink, rank, AI visibility and more.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+<a class="logo" href="index.html"><span class="logo-mark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></span>my-seo</a>
+<div class="header-search"><span>🔍</span><input id="appSearch" placeholder="Jump to a tool…" aria-label="Jump to tool"></div>
+<nav class="main"><a href="index.html">← Website</a><a href="#/reports">Reports</a></nav>
+<a class="btn btn-primary btn-sm" href="#/generators">Free Tools</a>
+</div></header>
+<div class="app">
+<aside class="sidebar" id="sidebar">
+<h5>Overview</h5>
+<a data-route="dashboard">🏠 Dashboard</a><a data-route="domain">🌐 Domain Overview</a>
+<h5>Research</h5>
+<a data-route="keyword">🔍 Keyword Explorer</a><a data-route="gap">⚔️ Keyword Gap</a><a data-route="serp">🏆 SERP Checker</a><a data-route="content">📝 Content Explorer</a><a data-route="writing">✍️ Writing Assistant</a>
+<h5>Technical</h5>
+<a data-route="audit">🩺 Site Audit</a><a data-route="backlinks">🔗 Backlink Analytics</a><a data-route="intersect">🔗 Link Intersect</a>
+<h5>Tracking</h5>
+<a data-route="rank">📈 Rank Tracker</a><a data-route="traffic">📊 Traffic Analytics</a><a data-route="ai">🤖 AI Visibility</a>
+<h5>Marketing</h5>
+<a data-route="ppc">💰 PPC Research</a><a data-route="local">📍 Local SEO</a><a data-route="publisher">📰 Publisher Networks</a>
+<h5>Account</h5>
+<a data-route="reports">📄 Reports</a><a data-route="generators">🧰 Free Generators</a>
+</aside>
+<main class="app-main">
+<!-- DASHBOARD -->
+<section class="tool-panel" id="panel-dashboard">
+<h1 style="font-size:28px">Good morning, marketer 👋</h1><p style="color:var(--muted)">Here's what's happening with <b id="dashDomain">petcircle.bd</b> today.</p>
+<div class="grid4" style="margin:18px 0" id="dashKpis"></div>
+<div class="grid3" style="grid-template-columns:2fr 1fr">
+<div class="panel"><h3>Organic traffic — last 12 months</h3><canvas id="dashChart" style="width:100%"></canvas></div>
+<div class="panel" style="text-align:center"><h3>Site Health</h3><canvas id="dashRing" style="width:100%"></canvas><p id="dashHealthText" style="color:var(--muted);font-size:13px"></p></div>
+</div>
+<div class="panel"><h3>Top keywords</h3><div id="dashKeywords"></div></div>
+<div class="panel"><h3>Recent audits</h3><div id="dashHistory"><p style="color:var(--muted)">No audits yet — run one from Site Audit.</p></div></div>
+</section>
+<!-- DOMAIN -->
+<section class="tool-panel" id="panel-domain">
+<h1 style="font-size:26px">🌐 Domain Overview / Site Explorer</h1><p style="color:var(--muted)">Authority, traffic, keywords, backlinks &amp; top pages for any domain.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Domain</label><input id="domainInput" value="petcircle.bd" placeholder="example.com"></div><button class="btn btn-primary" onclick="runDomain()">Analyze →</button></div></div>
+<div id="domainOut"></div>
+</section>
+<!-- KEYWORD -->
+<section class="tool-panel" id="panel-keyword">
+<h1 style="font-size:26px">🔍 Keyword Explorer</h1><p style="color:var(--muted)">Volume, KD, CPC, intent &amp; trend — 24 related keywords per seed.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Seed keyword</label><input id="kwInput" value="best dog food" placeholder="e.g. best dog food"></div>
+<div class="field"><label>Intent</label><select id="kwIntent"><option value="">All intents</option><option>Informational</option><option>Commercial</option><option>Transactional</option><option>Navigational</option></select></div>
+<div class="field"><label>Max KD</label><select id="kwKd"><option value="100">Any</option><option value="30">Easy ≤ 30</option><option value="50">Medium ≤ 50</option><option value="70">≤ 70</option></select></div>
+<div class="field"><label>Sort by</label><select id="kwSort"><option value="volume">Volume ↓</option><option value="kd">KD ↑ (easiest)</option><option value="cpc">CPC ↓</option></select></div>
+<button class="btn btn-primary" onclick="runKeywords()">Generate →</button><button class="btn btn-ghost" onclick="exportKeywords()">⬇ CSV</button></div></div>
+<div id="kwOut"></div>
+</section>
+<!-- GAP -->
+<section class="tool-panel" id="panel-gap">
+<h1 style="font-size:26px">⚔️ Keyword Gap</h1><p style="color:var(--muted)">Compare up to 3 domains — find keywords competitors rank for that you don't.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Your domain</label><input id="gapMine" value="petcircle.bd"></div><div class="field"><label>Competitor 1</label><input id="gapC1" value="hellopetsbd.com"></div><div class="field"><label>Competitor 2</label><input id="gapC2" value="petshopbd.com"></div><button class="btn btn-primary" onclick="runGap()">Compare →</button></div></div>
+<div id="gapOut"></div>
+</section>
+<!-- SERP -->
+<section class="tool-panel" id="panel-serp">
+<h1 style="font-size:26px">🏆 SERP Checker</h1><p style="color:var(--muted)">Top 10 results on Google or Bing, with DR, backlinks &amp; traffic.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Keyword</label><input id="serpInput" value="best dog food"></div><div class="field"><label>Search engine</label><select id="serpEngine"><option>Google</option><option>Bing</option></select></div><button class="btn btn-primary" onclick="runSerp()">Check SERP →</button></div></div>
+<div id="serpOut"></div>
+</section>
+<!-- AUDIT -->
+<section class="tool-panel" id="panel-audit">
+<h1 style="font-size:26px">🩺 Site Audit</h1><p style="color:var(--muted)">Animated crawl with health score, issues &amp; Core Web Vitals.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>URL to audit</label><input id="auditInput" value="https://petcircle.bd"></div><button class="btn btn-primary" onclick="runAudit()">Run audit →</button><button class="btn btn-ghost" onclick="exportAudit()">⬇ Export report</button></div>
+<div id="auditProgress" style="margin-top:16px;display:none"><p id="auditStatus" style="font-size:13px;color:var(--muted)"></p><div class="progress"><i id="auditBar" style="width:0%"></i></div></div></div>
+<div id="auditOut"></div>
+</section>
+<!-- BACKLINKS -->
+<section class="tool-panel" id="panel-backlinks">
+<h1 style="font-size:26px">🔗 Backlink Analytics</h1><p style="color:var(--muted)">Total links, referring domains, anchors, new/lost &amp; toxicity.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Domain</label><input id="blInput" value="petcircle.bd"></div><button class="btn btn-primary" onclick="runBacklinks()">Analyze →</button><button class="btn btn-ghost" onclick="exportCsv('backlinks')">⬇ CSV</button></div></div>
+<div id="blOut"></div>
+</section>
+<!-- INTERSECT -->
+<section class="tool-panel" id="panel-intersect">
+<h1 style="font-size:26px">🔗 Link Intersect</h1><p style="color:var(--muted)">Domains linking to your competitors — but not to you. Your outreach list.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Your domain</label><input id="ixMine" value="petcircle.bd"></div><div class="field"><label>Competitor 1</label><input id="ixC1" value="hellopetsbd.com"></div><div class="field"><label>Competitor 2</label><input id="ixC2" value="petshopbd.com"></div><button class="btn btn-primary" onclick="runIntersect()">Find gaps →</button></div></div>
+<div id="ixOut"></div>
+</section>
+<!-- RANK -->
+<section class="tool-panel" id="panel-rank">
+<h1 style="font-size:26px">📈 Rank Tracker</h1><p style="color:var(--muted)">Add keywords, track positions. Saved in your browser (localStorage).</p>
+<div class="panel"><form class="toolbar" id="rankForm"><div class="field"><label>Keyword</label><input id="rankKw" placeholder="e.g. best cat food" required></div><div class="field"><label>Domain</label><input id="rankDom" value="petcircle.bd"></div><div class="field"><label>Device</label><select id="rankDevice"><option>Desktop</option><option>Mobile</option></select></div><div class="field"><label>Location</label><select id="rankLoc"><option>Bangladesh</option><option>United States</option><option>United Kingdom</option><option>India</option></select></div><button class="btn btn-primary" type="submit">+ Track keyword</button></form></div>
+<div class="panel"><h3>Visibility trend</h3><canvas id="rankChart" style="width:100%"></canvas></div>
+<div class="panel"><div id="rankOut"></div></div>
+</section>
+<!-- TRAFFIC -->
+<section class="tool-panel" id="panel-traffic">
+<h1 style="font-size:26px">📊 Traffic Analytics</h1><p style="color:var(--muted)">Compare traffic &amp; sources across domains.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Domain A</label><input id="trA" value="petcircle.bd"></div><div class="field"><label>Domain B</label><input id="trB" value="hellopetsbd.com"></div><button class="btn btn-primary" onclick="runTraffic()">Compare →</button></div></div>
+<div id="trOut"></div>
+</section>
+<!-- AI -->
+<section class="tool-panel" id="panel-ai">
+<h1 style="font-size:26px">🤖 AI Visibility / Brand Radar</h1><p style="color:var(--muted)">How often AI engines mention your brand, with citations &amp; sentiment.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Brand name</label><input id="aiInput" value="Pet Circle"></div><button class="btn btn-primary" onclick="runAI()">Check AI visibility →</button></div></div>
+<div id="aiOut"></div>
+</section>
+<!-- CONTENT -->
+<section class="tool-panel" id="panel-content">
+<h1 style="font-size:26px">📝 Content Explorer</h1><p style="color:var(--muted)">Top articles for any topic — plus a live Content Score for your own text.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Topic</label><input id="ctInput" value="dog grooming"></div><button class="btn btn-primary" onclick="runContent()">Search articles →</button></div></div>
+<div id="ctOut"></div>
+<div class="panel"><h3>✍️ Content Score — paste your text</h3><div class="field"><label>Your draft</label><textarea id="ctText" rows="6" placeholder="Paste your article text here…">Best dog food in Bangladesh: Pet Circle offers premium dog food from top brands at the best prices. Healthy dogs need balanced nutrition, quality protein and the right vitamins every day.</textarea></div><div class="toolbar"><div class="field"><label>Target keyword</label><input id="ctKw" value="dog food"></div><button class="btn btn-primary" onclick="scoreContent()">Score my content →</button></div><div id="ctScore" style="margin-top:14px"></div></div>
+</section>
+<!-- WRITING -->
+<section class="tool-panel" id="panel-writing">
+<h1 style="font-size:26px">✍️ SEO Writing Assistant &amp; Topic Research</h1><p style="color:var(--muted)">Outline, People Also Ask questions &amp; title ideas for any topic.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Topic</label><input id="wrInput" value="cat food Bangladesh"></div><button class="btn btn-primary" onclick="runWriting()">Generate brief →</button></div></div>
+<div id="wrOut"></div>
+</section>
+<!-- PPC -->
+<section class="tool-panel" id="panel-ppc">
+<h1 style="font-size:26px">💰 PPC / Advertising Research</h1><p style="color:var(--muted)">Paid keywords, CPC, ad copies &amp; competitors for any domain.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Domain</label><input id="ppcInput" value="petcircle.bd"></div><button class="btn btn-primary" onclick="runPPC()">Research ads →</button></div></div>
+<div id="ppcOut"></div>
+</section>
+<!-- LOCAL -->
+<section class="tool-panel" id="panel-local">
+<h1 style="font-size:26px">📍 Local SEO</h1><p style="color:var(--muted)">Local pack, map rank simulation &amp; listings check.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Business name</label><input id="locBiz" value="Pet Circle"></div><div class="field"><label>City</label><input id="locCity" value="Dhaka"></div><div class="field"><label>Category</label><input id="locCat" value="Pet Store"></div><button class="btn btn-primary" onclick="runLocal()">Check local SEO →</button></div></div>
+<div id="locOut"></div>
+</section>
+<!-- PUBLISHER -->
+<section class="tool-panel" id="panel-publisher">
+<h1 style="font-size:26px">📰 Publisher Networks &amp; Site DB</h1><p style="color:var(--muted)">Find sites by niche, CMS, language &amp; age — with shared ad-network signals.</p>
+<div class="panel"><div class="toolbar"><div class="field"><label>Search (niche / keyword)</label><input id="pubInput" value="pet supplies"></div><div class="field"><label>CMS</label><select id="pubCms"><option value="">Any CMS</option><option>WordPress</option><option>Shopify</option><option>Custom</option><option>Wix</option><option>Webflow</option></select></div><button class="btn btn-primary" onclick="runPublisher()">Search Site DB →</button></div></div>
+<div id="pubOut"></div>
+</section>
+<!-- REPORTS -->
+<section class="tool-panel" id="panel-reports">
+<h1 style="font-size:26px">📄 Reports</h1><p style="color:var(--muted)">History of your audits &amp; analyses (saved locally). Export or print.</p>
+<div class="panel"><div class="toolbar"><button class="btn btn-primary" onclick="window.print()">🖨 Print / Save as PDF</button><button class="btn btn-ghost" onclick="exportHistory()">⬇ Export history CSV</button><button class="btn btn-ghost" onclick="scheduleReport()">📅 Schedule weekly report</button><button class="btn btn-ghost" onclick="clearHistory()" style="color:var(--red)">Clear history</button></div><p id="schedMsg" style="color:var(--green);margin-top:10px"></p></div>
+<div class="panel"><div id="reportsOut"></div></div>
+</section>
+<!-- GENERATORS -->
+<section class="tool-panel" id="panel-generators">
+<h1 style="font-size:26px">🧰 Free SEO Generators</h1><p style="color:var(--muted)">Every generator works — fill, generate, copy.</p>
+<div class="grid3" style="grid-template-columns:1fr 1fr">
+<div class="panel"><h3>Meta Tag Generator</h3><div class="field"><label>Title</label><input id="gTitle" value="Best Dog Food in Bangladesh | Pet Circle"></div><div class="field"><label>Description</label><input id="gDesc" value="Shop premium dog food at the best prices in Bangladesh. Fast delivery across Dhaka & nationwide."></div><div class="field"><label>URL</label><input id="gUrl" value="https://petcircle.bd/shop"></div><button class="btn btn-primary btn-sm" onclick="genMeta()">Generate</button> <button class="btn btn-ghost btn-sm" onclick="copyText('gMetaOut')">Copy</button><pre id="gMetaOut" style="white-space:pre-wrap;background:#f8fafc;padding:12px;border-radius:10px;margin-top:10px;font-size:12px"></pre></div>
+<div class="panel"><h3>Robots.txt Generator</h3><div class="field"><label>Sitemap URL</label><input id="gSitemap" value="https://petcircle.bd/sitemap.xml"></div><label><input type="checkbox" id="gBlockAdmin" checked style="width:auto"> Block /admin/</label><br><label><input type="checkbox" id="gAllowAI" checked style="width:auto"> Allow AI crawlers (GPTBot, ClaudeBot…)</label><br><br><button class="btn btn-primary btn-sm" onclick="genRobots()">Generate</button> <button class="btn btn-ghost btn-sm" onclick="copyText('gRobotsOut')">Copy</button><pre id="gRobotsOut" style="white-space:pre-wrap;background:#f8fafc;padding:12px;border-radius:10px;margin-top:10px;font-size:12px"></pre></div>
+<div class="panel"><h3>Sitemap Generator</h3><div class="field"><label>URLs (one per line)</label><textarea id="gUrls" rows="4">https://petcircle.bd/
+https://petcircle.bd/shop
+https://petcircle.bd/blog</textarea></div><button class="btn btn-primary btn-sm" onclick="genSitemap()">Generate</button> <button class="btn btn-ghost btn-sm" onclick="copyText('gSitemapOut')">Copy</button><pre id="gSitemapOut" style="white-space:pre-wrap;background:#f8fafc;padding:12px;border-radius:10px;margin-top:10px;font-size:12px"></pre></div>
+<div class="panel"><h3>Schema Generator (JSON-LD)</h3><div class="field"><label>Type</label><select id="gSchemaType"><option>Product</option><option>Organization</option><option>Article</option><option>FAQPage</option></select></div><div class="field"><label>Name</label><input id="gSchemaName" value="Kaniva Cat Pouch Tuna 70g"></div><div class="field"><label>Price (BDT)</label><input id="gSchemaPrice" value="85"></div><button class="btn btn-primary btn-sm" onclick="genSchema()">Generate</button> <button class="btn btn-ghost btn-sm" onclick="copyText('gSchemaOut')">Copy</button><pre id="gSchemaOut" style="white-space:pre-wrap;background:#f8fafc;padding:12px;border-radius:10px;margin-top:10px;font-size:12px"></pre></div>
+<div class="panel"><h3>Word Counter &amp; Keyword Density</h3><div class="field"><label>Text</label><textarea id="gText" rows="4">Dog food is essential for a healthy dog. The best dog food gives your dog energy, shiny coat and strong immunity.</textarea></div><button class="btn btn-primary btn-sm" onclick="countWords()">Count →</button><div id="gCountOut" style="margin-top:10px"></div></div>
+<div class="panel"><h3>API Cost Log <span class="badge badge-grey">UpperSearch-style</span></h3><p style="color:var(--muted);font-size:14px">Every analysis in this demo is free &amp; local — $0.00 spent. In a live setup, each API call would be logged here with its cost.</p><table><thead><tr><th>Call</th><th>Cost</th><th>When</th></tr></thead><tbody id="apiLog"><tr><td>Keyword Explorer</td><td>$0.00</td><td>just now</td></tr><tr><td>Site Audit</td><td>$0.00</td><td>just now</td></tr><tr><td>Backlink Analytics</td><td>$0.00</td><td>just now</td></tr></tbody></table></div>
+</div>
+</section>
+</main></div>
+<div id="toast"></div>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/charts.js"></script>
+<script src="assets/js/app.js"></script>
+</body></html>
