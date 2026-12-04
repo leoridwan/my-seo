@@ -8,6 +8,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   function toast(msg) { var t = $('toast'); if (!t) return; t.innerHTML = '<div class="toast">' + esc(msg) + '</div>'; setTimeout(function () { t.innerHTML = ''; }, 3000); }
+  window.toast = toast; /* onclick="toast(...)" in generated HTML needs it global (v2.1 fix) */
   function src(label) { return ' <span class="src" title="Source of this number">● ' + esc(label) + '</span>'; }
   function saveHistory(kind, label, score) {
     try { var h = JSON.parse(localStorage.getItem('myseo_history') || '[]');
@@ -61,7 +62,7 @@
   /* ---------- Dashboard (demo example until a live run exists) ---------- */
   function renderDashboard() {
     var h = getHistory();
-    $('dashKpis').innerHTML = kpi('Live sources', '7 free', 'no key · no signup') + kpi('API keys needed', '0', 'PageSpeed, Suggest, DDG…') + kpi('Cost', '$0.00', 'free forever') + kpi('Tools', '18', 'all working');
+    $('dashKpis').innerHTML = kpi('Live sources', '13 free', 'no key · no signup') + kpi('API keys needed', '0', 'Tranco, RDAP, crt.sh, Brave…') + kpi('Cost', '$0.00', 'free forever') + kpi('Tools', '18', 'all working');
     var dashChart = $('dashChart'); if (dashChart) { var ctx = dashChart.getContext('2d'); ctx.clearRect(0, 0, dashChart.width, dashChart.height); }
     var ring = $('dashRing'); if (ring) { var c2 = ring.getContext('2d'); c2.clearRect(0, 0, ring.width, ring.height); }
     $('dashHealthText').textContent = 'Run a live Site Audit to get your real health score — nothing here is measured yet.';
@@ -77,9 +78,9 @@
     window._last = { run: window.runDomain, demo: function () { demoDomain(domain); } };
     loading('domainOut', 'Fetching ' + url + ' + DNS + robots.txt + sitemap…');
     var psiBox = null;
-    Promise.all([R.fetchPage(url), R.dnsCheck(domain), R.fetchRobots(domain), R.fetchSitemap(domain)])
+    Promise.all([R.measureFetch(url), R.dnsCheck(domain), R.fetchRobots(domain), R.fetchSitemap(domain), R.trancoRank(domain), R.rdap(domain), R.crtsh(domain), R.dnsFull(domain)])
       .then(function (rs) {
-        var page = rs[0], dns = rs[1], robots = rs[2], sitemap = rs[3];
+        var page = rs[0], dns = rs[1], robots = rs[2], sitemap = rs[3], tranco = rs[4], rdap = rs[5], crt = rs[6], dnsf = rs[7];
         if (!page.ok) { errorBox('domainOut', 'Could not fetch ' + url + ': ' + page.error); return; }
         var p = page.parsed;
         var isSPA = p.wordCount < 60 && p.h1Count === 0;
@@ -89,6 +90,11 @@
           kpi('Words on page', D.fmt(p.wordCount), isSPA ? 'JS site — shell only' : 'Live · fetched page') +
           kpi('H1 / H2', p.h1Count + ' / ' + p.h2Count, 'Live · fetched page') +
           kpi('DNS', dns.resolved ? '✓ Resolves' : '✗ No A record', (dns.records || []).slice(0, 2).join(', ')) + '</div>' +
+          '<div class="grid4">' +
+          kpi('Tranco global rank', tranco.ok ? (tranco.inTop1M ? '#' + D.fmtFull(tranco.latestRank) : 'Outside top 1M') : 'Unavailable', tranco.ok ? (tranco.inTop1M ? 'on ' + esc(tranco.latestDate) : 'not in top 1,000,000 sites') : 'rate-limited') +
+          kpi('Domain age', rdap.ok && rdap.ageDays != null ? rdap.ageYears + ' yrs' : 'Unknown', rdap.ok ? 'registered ' + esc(rdap.registered) : 'no RDAP for this TLD') +
+          kpi('SSL certificates', crt.ok ? crt.certCount : 'Unavailable', crt.ok ? crt.subdomainCount + ' subdomains found' : 'crt.sh slow/unreachable') +
+          kpi('Measured fetch', page.ms + ' ms', page.kb + ' KB of HTML · Live · measured fetch') + '</div>' +
           '<div class="panel"><h3>What Google actually sees when it fetches ' + esc(url) + src('Live · fetched page via ' + page.via) + '</h3>' +
           table(['Check', 'Live result'], [
             ['<b>Title</b>', esc(p.title || '— missing —') + ' (' + p.title.length + ' chars)'],
@@ -109,10 +115,18 @@
           '<div class="grid3" style="grid-template-columns:1fr 1fr"><div class="panel"><h3>robots.txt' + src('Live · fetched file') + '</h3>' +
             (robots.ok ? '<p style="font-size:13px">' + (robots.hasSitemap ? '✓ Points to a sitemap' : '⚠ No Sitemap: line in robots.txt') + '</p><pre style="white-space:pre-wrap;font-size:12px;max-height:180px;overflow:auto">' + esc(robots.text.slice(0, 900)) + '</pre>' : '<p style="color:var(--red)">Could not fetch robots.txt: ' + esc(robots.error || '') + '</p>') + '</div>' +
           '<div class="panel"><h3>sitemap.xml' + src('Live · fetched file') + '</h3>' +
-            (sitemap.ok ? '<p>' + (sitemap.isIndex ? 'Sitemap index' : 'URL sitemap') + ' · <b>' + D.fmt(sitemap.count) + ' URLs</b></p><p style="font-size:13px;color:var(--muted)">' + sitemap.sample.map(esc).join('<br>') + '</p>' : '<p style="color:var(--red)">Could not fetch sitemap.xml: ' + esc(sitemap.error || '') + '</p>') + '</div></div>' +
+            (sitemap.ok ? '<p>' + (sitemap.isIndex ? 'Sitemap index' : 'URL sitemap') + ' · <b>' + D.fmt(sitemap.count) + ' URLs</b></p>' + (sitemap.newestLastmod ? '<p style="font-size:13px">Newest page: ' + esc(sitemap.newestLastmod) + ' · oldest: ' + esc(sitemap.oldestLastmod) + ' · ' + sitemap.lastmodCount + ' URLs carry a lastmod date</p>' : '') + '<p style="font-size:13px;color:var(--muted)">' + sitemap.sample.map(esc).join('<br>') + '</p>' : '<p style="color:var(--red)">Could not fetch sitemap.xml: ' + esc(sitemap.error || '') + '</p>') + '</div></div>' +
+          '<div class="panel"><h3>Registration, DNS &amp; hosting — real records</h3>' +
+          '<p style="font-size:14px"><b>Domain age' + src('Live · RDAP WHOIS') + ':</b> ' + (rdap.ok ? 'registered <b>' + esc(rdap.registered) + '</b> (' + D.fmtFull(rdap.ageDays) + ' days, ~' + rdap.ageYears + ' years) · expires <b>' + esc(rdap.expires) + '</b> · registrar <b>' + esc(rdap.registrar || '—') + '</b>' : esc(rdap.error || 'unavailable')) + '</p>' +
+          '<p style="font-size:14px"><b>Tranco rank' + src('Live · Tranco') + ':</b> ' + (tranco.ok ? (tranco.inTop1M ? 'global <b>#' + D.fmtFull(tranco.latestRank) + '</b> on ' + esc(tranco.latestDate) + ' (30-day history: best #' + D.fmtFull(Math.min.apply(null, tranco.history.map(function (h) { return h.rank; }))) + ')' : 'outside the global top 1,000,000 — normal for a small/new site') : esc(tranco.error || 'unavailable')) + '</p>' +
+          '<p style="font-size:14px"><b>DNS' + src('Live · dns.google') + ':</b> A: ' + esc((dnsf.A || []).join(', ') || '—') + ' · AAAA: ' + esc((dnsf.AAAA || []).slice(0, 2).join(', ') || '—') + ' · MX: ' + esc((dnsf.MX || []).join(', ') || '—') + ' · NS: ' + esc((dnsf.NS || []).join(', ') || '—') + '</p>' +
+          '<p style="font-size:14px"><b>TXT records:</b> ' + esc((dnsf.TXT || []).join(' | ') || '— none —') + '</p>' +
+          '<p style="font-size:14px"><b>Server location:</b> <span id="ipGeoBox">⏳ looking up the server IP…</span></p>' +
+          '<p style="font-size:14px"><b>SSL certificates' + src('Live · crt.sh') + ':</b> ' + (crt.ok ? '<b>' + crt.certCount + '</b> certificates · latest expiry ' + esc(crt.latestExpiry || '—') + ' · issuers: ' + esc(crt.issuers.slice(0, 3).join(', ')) + '<br><span style="color:var(--muted)">Subdomains found in certificates (' + crt.subdomainCount + '): ' + esc(crt.subdomains.slice(0, 12).join(', ') || 'none') + (crt.subdomains.length > 12 ? '…' : '') + '</span>' : esc(crt.error || 'unavailable')) + '</p></div>' +
           '<div class="panel" id="psiBox"><h3>PageSpeed (Google)' + src('Live · PageSpeed Insights') + '</h3><p class="live-note">⏳ PageSpeed is still running (Google renders the full page — up to 45s)…</p></div>';
         psiBox = $('psiBox');
         saveHistory('Domain Overview', domain, 'live fetch');
+        if (dns.resolved && dns.records && dns.records[0]) { R.ipGeo(dns.records[0]).then(function (g) { var box = $('ipGeoBox'); if (!box) return; box.innerHTML = g.ok ? esc(g.ip) + ' · ' + esc(g.city || '') + ', ' + esc(g.country || '') + ' · ' + esc(g.isp || g.org || '') + src('Live · ' + (g.source || 'ipwho.is')) : esc(g.error || 'lookup failed'); }); }
         R.pageSpeed(url, 'mobile').then(function (psi) {
           if (!psiBox) return;
           psiBox.innerHTML = psi.ok
@@ -151,8 +165,19 @@
       lastKeywords = rows;
       var main = rows[0];
       $('kwOut').innerHTML = (main ? '<div class="grid4">' + kpi('Top idea', esc(main.keyword), 'from ' + esc(main.source)) + kpi('Est. volume', '~' + D.fmt(main.volume) + '/mo', 'Estimated — see note') + kpi('Est. difficulty', main.kd + '/100', main.kd <= 30 ? 'Easy to rank' : main.kd <= 60 ? 'Moderate' : 'Very hard') + kpi('Est. CPC', D.money(main.cpc), 'Estimated — USD') + '</div>' : '<p>No keywords match those filters — loosen KD / intent.</p>') +
-        '<p class="live-note">💡 Keyword ideas are REAL — live from Google Suggest' + src('Live · Google Suggest') + ' + Datamuse' + src('Live · Datamuse') + '. Volume / KD / CPC are <b>estimates</b>: no free source publishes exact volume. Formula: short + commercial words + early Suggest position = higher volume. Full formula in the README.</p>' +
+        '<p class="live-note">💡 Keyword ideas are REAL — live from Google, DuckDuckGo, Brave &amp; Yahoo Suggest + Datamuse' + src('Live · 5 suggest engines') + '. Volume / KD / CPC are <b>estimates</b>: no free source publishes exact volume. Formula: short + commercial words + early Suggest position = higher volume. Full formula in the README.</p>' +
         table(['Keyword', 'Est. volume', 'Est. KD', 'Est. CPC', 'Intent', 'Suggest #', 'Idea source'], rows.map(function (k) { return '<tr><td><b>' + esc(k.keyword) + '</b></td><td>~' + D.fmt(k.volume) + '</td><td>' + kdBadge(k.kd) + '</td><td>' + D.money(k.cpc) + '</td><td><span class="badge badge-indigo">' + k.intent + '</span></td><td>' + (k.suggestPos ? '#' + k.suggestPos : '—') + '</td><td>' + esc(k.source) + '</td></tr>'; }).join(''));
+      $('kwOut').innerHTML += '<div class="panel" id="kwDemand"><h3>Real demand signals' + src('Live · Google Trends + Wikipedia') + '</h3><p class="live-note">⏳ Checking Google Trends + Wikipedia pageviews…</p></div>';
+      Promise.all([R.trends(seed), R.wikiPageviews(seed)]).then(function (ds) {
+        var box = $('kwDemand'); if (!box) return;
+        var tr = ds[0], wk = ds[1], html = '<h3>Real demand signals' + src('Live · Google Trends + Wikipedia') + '</h3>';
+        if (tr.ok) { html += '<p style="font-size:14px"><b>Google Trends, last 12 months:</b> average relative interest <b>' + tr.avg + '/100</b>, peak <b>' + tr.peak + '/100</b> in the week of ' + esc(tr.peakDate) + '. ' + esc(tr.note) + '</p><canvas id="trendChart" style="width:100%"></canvas>'; }
+        else html += '<p style="color:var(--amber);font-size:14px">Google Trends: ' + esc(tr.error) + '</p>';
+        if (wk.ok) html += '<p style="font-size:14px"><b>Wikipedia “' + esc(wk.title) + '”:</b> <b>' + D.fmtFull(wk.total) + '</b> real pageviews in the last ' + wk.days + ' days (avg ' + D.fmtFull(wk.avgPerDay) + '/day). People really do read about this topic.</p>';
+        else html += '<p style="font-size:14px;color:var(--muted)">Wikipedia: ' + esc(wk.error) + '</p>';
+        box.innerHTML = html;
+        if (tr.ok) C.lineChart('trendChart', tr.series.map(function (p) { return p.date.slice(5); }), tr.series.map(function (p) { return p.value; }), '#6366f1');
+      });
       saveHistory('Keyword Explorer', seed, rows.length + ' real ideas');
     }).catch(function (e) { errorBox('kwOut', String((e && e.message) || e)); });
   };
@@ -182,7 +207,7 @@
         if (i >= seeds.length) { renderGap(results, mine, c1, c2); return; }
         var kw = seeds[i++];
         $('gapOut').innerHTML = '<div class="panel"><div class="spinner"></div><p>Checking live SERP ' + i + '/' + seeds.length + ': “' + esc(kw) + '”…</p></div>';
-        R.ddgSerp(kw).then(function (s) {
+        R.serp(kw).then(function (s) {
           var inSerp = function (dom) { return (s.results || []).some(function (r) { return r.domain === dom || r.domain.endsWith('.' + dom); }); };
           var posOf = function (dom) { var f = (s.results || []).find(function (r) { return r.domain === dom || r.domain.endsWith('.' + dom); }); return f ? f.pos : null; };
           results.push({ kw: kw, ok: s.ok, mine: inSerp(mine), c1: inSerp(c1), c2: inSerp(c2), pos: posOf(mine) });
@@ -196,7 +221,7 @@
     var live = rows.filter(function (r) { return r.ok; });
     var missing = live.filter(function (r) { return !r.mine && (r.c1 || r.c2); });
     $('gapOut').innerHTML = '<div class="grid4">' + kpi('Keywords checked', live.length + '/' + rows.length, 'Live · DuckDuckGo SERP') + kpi('Missing opportunities', missing.length, 'competitors rank, you don\'t') + kpi('You rank for', live.filter(function (r) { return r.mine; }).length, 'in live top 10') + kpi('Shared', live.filter(function (r) { return r.mine && r.c1 && r.c2; }).length, 'all three rank') + '</div>' +
-      '<p class="live-note">Each row = one real SERP fetch. “Ranks” means the domain appears in the live top 10 for that keyword' + src('Live · DuckDuckGo SERP') + '. Keywords themselves are live Google Suggest ideas.</p>' +
+      '<p class="live-note">Each row = one real SERP fetch. “Ranks” means the domain appears in the live top 10 for that keyword' + src('Live · SERP (DDG/Brave)') + '. Keywords themselves are live Google Suggest ideas.</p>' +
       '<div class="panel">' + table(['Keyword', 'You (' + esc(mine) + ')', esc(c1), esc(c2)], rows.map(function (r) { return '<tr><td><b>' + esc(r.kw) + '</b>' + (r.ok ? '' : ' <span class="badge badge-amber">SERP failed</span>') + '</td><td>' + (r.mine ? '<span class="badge badge-green">#' + r.pos + '</span>' : '<span class="badge badge-red">Missing</span>') + '</td><td>' + (r.c1 ? '✓ ranks' : '—') + '</td><td>' + (r.c2 ? '✓ ranks' : '—') + '</td></tr>'; }).join('')) + '</div>';
     saveHistory('Keyword Gap', mine + ' vs ' + c1, missing.length + ' missing (live)');
   }
@@ -206,10 +231,10 @@
     var kw = $('serpInput').value.trim() || 'best dog food';
     window._last = { run: window.runSerp, demo: function () { demoSerp(kw); } };
     loading('serpOut', 'Fetching the live top 10 for “' + kw + '”…');
-    R.ddgSerp(kw).then(function (s) {
+    R.serp(kw).then(function (s) {
       if (!s.ok) { errorBox('serpOut', s.error); return; }
-      $('serpOut').innerHTML = '<div class="panel"><h3>Live top 10 for “' + esc(kw) + '”' + src('Live · DuckDuckGo SERP via ' + s.via) + '</h3>' +
-        '<p class="live-note">Google and Bing do not offer a free SERP API — DuckDuckGo\'s public HTML results are the free live source. Ads are filtered out; only organic results are shown.</p>' +
+      $('serpOut').innerHTML = '<div class="panel"><h3>Live top 10 for “' + esc(kw) + '”' + src('Live · ' + (s.engine || 'SERP') + ' via ' + s.via) + '</h3>' +
+        (s.fallbackFrom ? '<p class="live-note">⚠ DuckDuckGo bot-checked this request, so these live results came from <b>Brave Search</b> instead.</p>' : '') + '<p class="live-note">Google and Bing do not offer a free SERP API — DuckDuckGo\'s public HTML results are the free live source, with Brave Search as automatic fallback when DuckDuckGo bot-checks us. Ads are filtered out; only organic results are shown.</p>' +
         table(['#', 'Result', 'Domain'], s.results.map(function (r) { return '<tr><td><b>' + r.pos + '</b></td><td><b>' + esc(r.title) + '</b><br><a href="' + esc(r.url) + '" target="_blank" rel="noopener" style="color:var(--green);font-size:12px">' + esc(r.url) + '</a></td><td>' + esc(r.domain) + '</td></tr>'; }).join('')) + '</div>';
       saveHistory('SERP Checker', kw, s.results.length + ' live results');
     }).catch(function (e) { errorBox('serpOut', String((e && e.message) || e)); });
@@ -230,7 +255,7 @@
   };
   function finishAudit(url) {
     loading('auditOut', 'Analysing the fetched page…');
-    Promise.all([R.fetchPage(url), R.fetchRobots(R.cleanDomain(url)), R.fetchSitemap(R.cleanDomain(url)), R.dnsCheck(R.cleanDomain(url))])
+    Promise.all([R.measureFetch(url), R.fetchRobots(R.cleanDomain(url)), R.fetchSitemap(R.cleanDomain(url)), R.dnsCheck(R.cleanDomain(url))])
       .then(function (rs) {
         var page = rs[0], robots = rs[1], sitemap = rs[2], dns = rs[3];
         if (!page.ok) { errorBox('auditOut', 'Could not fetch ' + url + ': ' + page.error); return; }
@@ -259,7 +284,7 @@
         $('auditOut').innerHTML = '<div class="grid4">' + kpi('Health Score', health + '/100', health >= 80 ? 'Good' : 'Needs work') + kpi('Errors', errs, 'fix first') + kpi('Warnings', warns, '') + kpi('Notices', notes, '') + '</div>' +
           '<div class="panel" id="auditPsi"><h3>Core Web Vitals' + src('Live · PageSpeed Insights') + '</h3><p class="live-note">⏳ PageSpeed is still running (up to 45s)…</p></div>' +
           '<div class="panel"><h3>Issues found — all from the live fetched page' + src('Live · fetched page') + '</h3>' + (issues.length ? issues.map(function (x) { return '<div style="padding:12px 0;border-bottom:1px solid #f1f5f9"><span class="badge ' + (x.type === 'error' ? 'badge-red' : x.type === 'warning' ? 'badge-amber' : 'badge-grey') + '">' + x.type.toUpperCase() + '</span> <b>' + esc(x.title) + '</b><p style="color:var(--muted);font-size:14px">' + esc(x.detail) + ' <b style="color:var(--ink)">Fix:</b> ' + esc(x.fix) + '</p></div>'; }).join('') : '<p style="color:var(--green)">✓ No issues found in the fetched page — nice work!</p>') + '</div>' +
-          '<p class="live-note">Fetched via ' + esc(page.via) + ' · DNS ' + (dns.resolved ? 'resolves to ' + esc((dns.records || []).join(', ')) : 'does not resolve') + src('Live · dns.google') + '</p>';
+          '<p class="live-note">Fetched via ' + esc(page.via) + ' in <b>' + page.ms + ' ms</b> · ' + page.kb + ' KB of HTML (Live · measured fetch — a real speed number even when PageSpeed is 429) · DNS ' + (dns.resolved ? 'resolves to ' + esc((dns.records || []).join(', ')) : 'does not resolve') + src('Live · dns.google') + '</p>';
         saveHistory('Site Audit', url, health + '/100 (live)');
         R.pageSpeed(url, 'mobile').then(function (psi) {
           var box = $('auditPsi'); if (!box) return;
@@ -285,8 +310,8 @@
     var dom = R.cleanDomain($('blInput').value);
     window._last = { run: window.runBacklinks, demo: function () { $('blOut').innerHTML = demoNote() + '<p class="live-note">Demo: real backlink evidence comes from Common Crawl + Archive.org. Press Retry.</p>'; } };
     loading('blOut', 'Asking Common Crawl + Archive.org what they actually have for ' + dom + '…');
-    Promise.all([R.ccIndex(dom, 200), R.archiveCdx(dom, 200)]).then(function (rs) {
-      var cc = rs[0], arc = rs[1];
+    Promise.all([R.ccIndex(dom, 200), R.archiveCdx(dom, 200), R.mentionSearch(dom), R.crtsh(dom)]).then(function (rs) {
+      var cc = rs[0], arc = rs[1], men = rs[2], crt = rs[3];
       if (!cc.ok && !arc.ok) { errorBox('blOut', (cc.error || '') + ' ' + (arc.error || '')); return; }
       $('blOut').innerHTML = '<div class="grid4">' + kpi('Pages in latest Common Crawl', D.fmt(cc.count || 0), 'Live · Common Crawl') + kpi('Archived captures', D.fmt(arc.count || 0), 'Live · Archive.org') + kpi('First captured', arc.first ? esc(arc.first.timestamp.slice(0, 8)) : '—', 'Archive.org') + kpi('Latest captured', arc.last ? esc(arc.last.timestamp.slice(0, 8)) : '—', 'Archive.org') + '</div>' +
         '<div class="panel"><p class="live-note">⚠ Honest limit: <b>no free source publishes a backlink count</b> (Ahrefs/Semrush keep that behind paywalls). What free sources CAN prove is shown here — pages of your domain that Common Crawl actually crawled, and Archive.org captures. A domain with 0 crawled pages is either very new, blocked to crawlers, or JavaScript-only. Use the sample URLs below as your real linkable pages.</p></div>' +
@@ -294,7 +319,11 @@
           (cc.pages && cc.pages.length ? table(['URL', 'Crawled', 'Status'], cc.pages.slice(0, 10).map(function (p) { return '<tr><td style="word-break:break-all">' + esc(p.url) + '</td><td>' + esc((p.timestamp || '').slice(0, 10)) + '</td><td>' + esc(p.status || '') + '</td></tr>'; }).join('')) : '<p style="color:var(--muted)">' + esc(cc.note || 'No pages of this domain found in this crawl.') + '</p>') + '</div>' +
         '<div class="panel"><h3>Archived URLs — Archive.org' + src('Live · CDX API') + '</h3>' +
           (arc.pages && arc.pages.length ? table(['URL', 'First captured'], arc.pages.slice(0, 10).map(function (p) { return '<tr><td style="word-break:break-all">' + esc(p.url) + '</td><td>' + esc((p.timestamp || '').slice(0, 10)) + '</td></tr>'; }).join('')) : '<p style="color:var(--muted)">No captures found for this domain.</p>') + '</div></div>' +
-        '<div class="panel"><h3>What we cannot measure free</h3><p style="font-size:14px;color:var(--muted)">Total backlinks · referring domains · dofollow/nofollow split · anchor text · toxicity — none of these exist in any free public dataset. Any tool showing them without a paid API is guessing. my-seo shows them as “not available” instead of inventing them.</p></div>';
+        '<div class="panel"><h3>Pages mentioning your domain — live SERP' + src('Live · ' + (men.engine || 'SERP')) + '</h3>' +
+          (men.ok ? '<p style="font-size:14px">The live top 10 for “' + esc(dom) + '” (excluding your own site) has <b>' + men.count + '</b> real results that mention your domain. These are pages that talk about you — the closest free proxy to a backlink list.</p>' + table(['#', 'Mentioning page', 'Domain'], men.pages.map(function (p) { return '<tr><td><b>' + p.pos + '</b></td><td><b>' + esc(p.title) + '</b><br><a href="' + esc(p.url) + '" target="_blank" rel="noopener" style="color:var(--green);font-size:12px">' + esc(p.url) + '</a></td><td>' + esc(p.domain) + '</td></tr>'; }).join('')) : '<p style="color:var(--amber)">' + esc(men.error || 'Mention search failed.') + '</p>') + '</div>' +
+          '<div class="panel"><h3>SSL certificates &amp; subdomains' + src('Live · crt.sh') + '</h3>' +
+          (crt.ok ? '<p style="font-size:14px"><b>' + crt.certCount + '</b> certificates found · latest expiry ' + esc(crt.latestExpiry || '—') + ' · <b>' + crt.subdomainCount + '</b> subdomains in certificates: ' + esc(crt.subdomains.slice(0, 15).join(', ') || 'none') + '</p>' : '<p style="color:var(--amber)">' + esc(crt.error || 'crt.sh failed.') + '</p>') + '</div>' +
+          '<div class="panel"><h3>What we cannot measure free</h3><p style="font-size:14px;color:var(--muted)">Total backlinks · referring domains · dofollow/nofollow split · anchor text · toxicity — none of these exist in any free public dataset. The mention search + Common Crawl + Archive.org + crt.sh panels above are all the real evidence free sources can prove. Any tool showing them without a paid API is guessing. my-seo shows them as “not available” instead of inventing them.</p></div>';
       saveHistory('Backlink Analytics', dom, (cc.count || 0) + ' CC pages (live)');
     }).catch(function (e) { errorBox('blOut', String((e && e.message) || e)); });
   };
@@ -328,7 +357,7 @@
   }
   function renderRank() {
     var rows = getRanks();
-    $('rankOut').innerHTML = rows.length ? table(['Keyword', 'Domain', 'Position (live top 10)', 'Previous', 'Last checked', ''], rows.map(function (r, i) { return '<tr><td><b>' + esc(r.kw) + '</b></td><td>' + esc(r.dom) + '</td><td><b>' + (r.pos ? '#' + r.pos : 'Not in top 10') + '</b>' + src('Live · DuckDuckGo SERP') + '</td><td>' + (r.prevPos ? '#' + r.prevPos : '—') + '</td><td>' + esc(r.date || '') + '</td><td><button class="btn btn-ghost btn-sm" onclick="recheckRank(' + i + ')">↻ Re-check</button> <button class="btn btn-ghost btn-sm" onclick="removeRank(' + i + ')">Remove</button></td></tr>'; }).join('')) : '<p style="color:var(--muted)">No keywords tracked yet — add one above. Its position is checked live in the DuckDuckGo top 10 (real SERP, not an estimate).</p>';
+    $('rankOut').innerHTML = rows.length ? table(['Keyword', 'Domain', 'Position (live top 10)', 'Previous', 'Last checked', ''], rows.map(function (r, i) { return '<tr><td><b>' + esc(r.kw) + '</b></td><td>' + esc(r.dom) + '</td><td><b>' + (r.pos ? '#' + r.pos : 'Not in top 10') + '</b>' + src('Live · SERP (DDG/Brave)') + '</td><td>' + (r.prevPos ? '#' + r.prevPos : '—') + '</td><td>' + esc(r.date || '') + '</td><td><button class="btn btn-ghost btn-sm" onclick="recheckRank(' + i + ')">↻ Re-check</button> <button class="btn btn-ghost btn-sm" onclick="removeRank(' + i + ')">Remove</button></td></tr>'; }).join('')) : '<p style="color:var(--muted)">No keywords tracked yet — add one above. Its position is checked live in the live top 10 (real SERP, not an estimate).</p>';
     var chartRows = rows.filter(function (r) { return r.pos; });
     if (chartRows.length) C.barChart('rankChart', chartRows.map(function (r) { return r.kw.slice(0, 10); }), chartRows.map(function (r) { return 11 - r.pos; }), '#059669');
   }
@@ -336,7 +365,7 @@
   window.recheckRank = function (i) {
     var rows = getRanks(); var r = rows[i]; if (!r) return;
     toast('Re-checking “' + r.kw + '” live…');
-    R.ddgSerp(r.kw).then(function (s) {
+    R.serp(r.kw).then(function (s) {
       if (!s.ok) { toast('Live SERP failed: ' + s.error); return; }
       r.prevPos = r.pos; r.pos = findPos(s.results, r.dom); r.date = new Date().toLocaleString();
       saveRanks(rows); renderRank(); toast('“' + r.kw + '”: ' + (r.pos ? 'now #' + r.pos : 'not in top 10') + ' (live)');
@@ -348,7 +377,7 @@
     var kw = $('rankKw').value.trim(); if (!kw) return;
     var dom = R.cleanDomain($('rankDom').value);
     toast('Checking live SERP for “' + kw + '”…');
-    R.ddgSerp(kw).then(function (s) {
+    R.serp(kw).then(function (s) {
       var rows = getRanks();
       if (!s.ok) { toast('Live SERP failed — keyword not added. ' + s.error); return; }
       rows.unshift({ kw: kw, dom: dom, device: $('rankDevice').value, loc: $('rankLoc').value, pos: findPos(s.results, dom), prevPos: null, date: new Date().toLocaleString() });
@@ -362,7 +391,7 @@
     var a = R.cleanDomain($('trA').value), b = R.cleanDomain($('trB').value);
     window._last = { run: window.runTraffic, demo: function () { $('trOut').innerHTML = demoNote() + '<p class="live-note">Demo: press Retry for the live comparison.</p>'; } };
     loading('trOut', 'Fetching live evidence for ' + a + ' vs ' + b + '…');
-    function evidence(dom) { return Promise.all([R.fetchPage('https://' + dom), R.ccIndex(dom, 5), R.archiveCdx(dom, 5), R.dnsCheck(dom)]).then(function (rs) { return { dom: dom, page: rs[0], cc: rs[1], arc: rs[2], dns: rs[3] }; }); }
+    function evidence(dom) { return Promise.all([R.fetchPage('https://' + dom), R.ccIndex(dom, 5), R.archiveCdx(dom, 5), R.dnsCheck(dom), R.trancoRank(dom), R.rdap(dom)]).then(function (rs) { return { dom: dom, page: rs[0], cc: rs[1], arc: rs[2], dns: rs[3], tranco: rs[4], rdap: rs[5] }; }); }
     Promise.all([evidence(a), evidence(b)]).then(function (rs) {
       function row(label, fa, fb) { return '<tr><td><b>' + label + '</b></td><td>' + fa + '</td><td>' + fb + '</td></tr>'; }
       function cell(r) {
@@ -378,6 +407,8 @@
           row('Archive.org captures', D.fmt(rs[0].arc.count || 0), D.fmt(rs[1].arc.count || 0)),
           row('First archived', rs[0].arc.first ? esc(rs[0].arc.first.timestamp.slice(0, 10)) : '—', rs[1].arc.first ? esc(rs[1].arc.first.timestamp.slice(0, 10)) : '—'),
           row('DNS resolves', boolIcon(rs[0].dns.resolved), boolIcon(rs[1].dns.resolved)),
+          row('Tranco global rank', rs[0].tranco.ok ? (rs[0].tranco.inTop1M ? '#' + D.fmtFull(rs[0].tranco.latestRank) : 'Outside top 1M') : 'Unavailable', rs[1].tranco.ok ? (rs[1].tranco.inTop1M ? '#' + D.fmtFull(rs[1].tranco.latestRank) : 'Outside top 1M') : 'Unavailable'),
+          row('Domain age (RDAP)', rs[0].rdap.ok && rs[0].rdap.ageDays != null ? rs[0].rdap.ageYears + ' yrs (since ' + esc(rs[0].rdap.registered) + ')' : 'Unknown', rs[1].rdap.ok && rs[1].rdap.ageDays != null ? rs[1].rdap.ageYears + ' yrs (since ' + esc(rs[1].rdap.registered) + ')' : 'Unknown'),
           row('Schema (JSON-LD)', rs[0].page.ok ? esc(rs[0].page.parsed.jsonLdTypes.join(', ') || 'none') : '—', rs[1].page.ok ? esc(rs[1].page.parsed.jsonLdTypes.join(', ') || 'none') : '—'),
           row('Detected CMS', rs[0].page.ok ? esc(rs[0].page.parsed.cmsGuess) : '—', rs[1].page.ok ? esc(rs[1].page.parsed.cmsGuess) : '—')
         ].join('')) + '</div>';
@@ -390,7 +421,7 @@
     var brand = $('aiInput').value.trim() || 'Pet Circle';
     window._last = { run: window.runAI, demo: function () { $('aiOut').innerHTML = demoNote() + '<p class="live-note">Demo: press Retry for the live check.</p>'; } };
     loading('aiOut', 'Searching the live web for “' + brand + '”…');
-    Promise.all([R.ddgSerp(brand), R.ddgSerp(brand + ' review'), R.googleSuggest(brand)]).then(function (rs) {
+    Promise.all([R.serp(brand), R.serp(brand + ' review'), R.googleSuggest(brand)]).then(function (rs) {
       var main = rs[0], review = rs[1], sugg = rs[2];
       if (!main.ok && !review.ok) { errorBox('aiOut', (main.error || '') + ' ' + (review.error || '')); return; }
       var all = (main.results || []).concat(review.results || []);
@@ -400,7 +431,7 @@
       (main.results || []).forEach(function (r) { if (topPos === null && (r.title + ' ' + r.domain).toLowerCase().indexOf(bw) !== -1) topPos = r.pos; });
       var suggMentions = (sugg.items || []).filter(function (s) { return s.toLowerCase().indexOf(bw) !== -1; });
       $('aiOut').innerHTML = '<div class="grid4">' + kpi('Brand in live top 10', topPos ? '#' + topPos : 'Not found', 'Live · DuckDuckGo SERP') + kpi('Results mentioning brand', mentions.length + ' / ' + all.length, 'titles + domains') + kpi('Google Suggest mentions', suggMentions.length + ' / ' + ((sugg.items || []).length), 'Live · Google Suggest') + kpi('AI inside ChatGPT etc.', 'Not measurable free', 'see checklist ↓') + '</div>' +
-        '<div class="panel"><h3>What this actually measures' + src('Live · DuckDuckGo SERP + Google Suggest') + '</h3><p style="font-size:14px">No free API can ask ChatGPT, Claude or Gemini about your brand — anyone showing you a “ChatGPT visibility %” without a paid API is inventing it. What IS measurable free: whether the live web (which AI engines read) mentions your brand, and where you rank when someone searches it. AI answers cite pages that rank — so ranking here is the honest proxy.</p>' +
+        '<div class="panel"><h3>What this actually measures' + src('Live · SERP + Google Suggest') + '</h3><p style="font-size:14px">No free API can ask ChatGPT, Claude or Gemini about your brand — anyone showing you a “ChatGPT visibility %” without a paid API is inventing it. What IS measurable free: whether the live web (which AI engines read) mentions your brand, and where you rank when someone searches it. AI answers cite pages that rank — so ranking here is the honest proxy.</p>' +
         table(['#', 'Live result for “' + esc(brand) + '”', 'Mentions brand?'], (main.results || []).map(function (r) { var yes = (r.title + ' ' + r.domain).toLowerCase().indexOf(bw) !== -1; return '<tr><td><b>' + r.pos + '</b></td><td><b>' + esc(r.title) + '</b><br><span style="color:var(--green);font-size:12px">' + esc(r.url) + '</span></td><td>' + (yes ? '<span class="badge badge-green">Yes</span>' : '—') + '</td></tr>'; }).join('')) + '</div>' +
         '<div class="panel"><h3>☑ 2-minute AI check you can run yourself (free)</h3><ol style="padding-left:20px;display:grid;gap:8px;font-size:14px"><li>ChatGPT (free): ask “What is the best ' + esc(brand) + ' alternative?” — note if your brand is named.</li><li>Perplexity (free): search “' + esc(brand) + '” — it shows its sources; check if your site is cited.</li><li>Google: search “' + esc(brand) + '” and look for an AI Overview box at the top — note if you are cited.</li><li>Repeat monthly; if your live rank above improves, AI mentions usually follow.</li></ol></div>';
       saveHistory('AI Visibility', brand, topPos ? 'live #' + topPos : 'not in top 10');
@@ -412,9 +443,9 @@
     var topic = $('ctInput').value.trim() || 'dog grooming';
     window._last = { run: window.runContent, demo: function () { $('ctOut').innerHTML = demoNote() + '<p class="live-note">Demo: press Retry for live articles.</p>'; } };
     loading('ctOut', 'Finding live articles about “' + topic + '”…');
-    R.ddgSerp(topic).then(function (s) {
+    R.serp(topic).then(function (s) {
       if (!s.ok) { errorBox('ctOut', s.error); return; }
-      $('ctOut').innerHTML = '<div class="panel"><h3>Live articles about “' + esc(topic) + '”' + src('Live · DuckDuckGo SERP') + '</h3>' + table(['Article', 'Domain', 'Position'], s.results.map(function (a) { return '<tr><td><b>' + esc(a.title) + '</b><br><a href="' + esc(a.url) + '" target="_blank" rel="noopener" style="color:var(--green);font-size:12px">' + esc(a.url) + '</a></td><td>' + esc(a.domain) + '</td><td><b>#' + a.pos + '</b></td></tr>'; }).join('')) + '</div>';
+      $('ctOut').innerHTML = '<div class="panel"><h3>Live articles about “' + esc(topic) + '”' + src('Live · SERP (DDG/Brave)') + '</h3>' + table(['Article', 'Domain', 'Position'], s.results.map(function (a) { return '<tr><td><b>' + esc(a.title) + '</b><br><a href="' + esc(a.url) + '" target="_blank" rel="noopener" style="color:var(--green);font-size:12px">' + esc(a.url) + '</a></td><td>' + esc(a.domain) + '</td><td><b>#' + a.pos + '</b></td></tr>'; }).join('')) + '</div>';
       saveHistory('Content Explorer', topic, s.results.length + ' live articles');
     }).catch(function (e) { errorBox('ctOut', String((e && e.message) || e)); });
   };
@@ -489,12 +520,12 @@
     var biz = $('locBiz').value.trim() || 'Pet Circle', city = $('locCity').value.trim() || 'Dhaka', cat = $('locCat').value.trim() || 'Pet Store';
     window._last = { run: window.runLocal, demo: function () { $('locOut').innerHTML = demoNote() + '<p class="live-note">Demo: press Retry for the live local search.</p>'; } };
     loading('locOut', 'Searching the live web for “' + cat + ' in ' + city + '”…');
-    R.ddgSerp(cat + ' in ' + city).then(function (s) {
+    R.serp(cat + ' in ' + city).then(function (s) {
       if (!s.ok) { errorBox('locOut', s.error); return; }
       var bw = biz.toLowerCase().split(/\s+/)[0];
       var found = s.results.find(function (r) { return (r.title + ' ' + r.domain).toLowerCase().indexOf(bw) !== -1; });
       $('locOut').innerHTML = '<div class="grid4">' + kpi('Your business in live top 10', found ? '#' + found.pos : 'Not found', 'Live · DuckDuckGo SERP') + kpi('Live results', s.results.length, 'for “' + esc(cat + ' in ' + city) + '”') + kpi('Google rating', 'Not available free', 'needs GBP data') + kpi('Map rank', 'Check manually ↓', 'free, 1 minute') + '</div>' +
-        '<div class="panel"><h3>Live results — “' + esc(cat + ' in ' + city) + '”' + src('Live · DuckDuckGo SERP') + '</h3>' + table(['#', 'Result', 'Domain'], s.results.map(function (r) { return '<tr><td><b>' + r.pos + '</b></td><td><b>' + esc(r.title) + '</b><br><a href="' + esc(r.url) + '" target="_blank" rel="noopener" style="color:var(--green);font-size:12px">' + esc(r.url) + '</a></td><td>' + esc(r.domain) + '</td></tr>'; }).join('')) + '</div>' +
+        '<div class="panel"><h3>Live results — “' + esc(cat + ' in ' + city) + '”' + src('Live · SERP (DDG/Brave)') + '</h3>' + table(['#', 'Result', 'Domain'], s.results.map(function (r) { return '<tr><td><b>' + r.pos + '</b></td><td><b>' + esc(r.title) + '</b><br><a href="' + esc(r.url) + '" target="_blank" rel="noopener" style="color:var(--green);font-size:12px">' + esc(r.url) + '</a></td><td>' + esc(r.domain) + '</td></tr>'; }).join('')) + '</div>' +
         '<div class="panel"><h3>☑ Free local checks (no paid tool needed)</h3><p style="font-size:14px">1. <a href="https://www.google.com/maps/search/' + encodeURIComponent(biz + ' ' + city) + '" target="_blank" rel="noopener">Open Google Maps for “' + esc(biz + ' ' + city) + '” →</a> — your map position + rating are right there.<br>2. Keep your name, address and phone identical on Google Business Profile, Facebook and Bing Places.<br>3. Ask happy customers for Google reviews — reviews are the biggest local ranking factor.</p></div>';
       saveHistory('Local SEO', biz + ', ' + city, found ? 'live #' + found.pos : 'not in top 10');
     }).catch(function (e) { errorBox('locOut', String((e && e.message) || e)); });
@@ -506,12 +537,12 @@
     var cms = $('pubCms').value;
     window._last = { run: window.runPublisher, demo: function () { $('pubOut').innerHTML = demoNote() + '<p class="live-note">Demo: press Retry for the live search.</p>'; } };
     loading('pubOut', 'Finding live sites about “' + q + '”…');
-    R.ddgSerp(q).then(function (s) {
+    R.serp(q).then(function (s) {
       if (!s.ok) { errorBox('pubOut', s.error); return; }
       var seen = {}, rows = [];
       s.results.forEach(function (r) { if (!seen[r.domain]) { seen[r.domain] = 1; rows.push(r); } });
       if (cms) rows = rows.filter(function () { return true; }); // CMS filter applies after Detect runs
-      $('pubOut').innerHTML = '<div class="panel"><h3>Live sites about “' + esc(q) + '”' + src('Live · DuckDuckGo SERP') + '</h3><p class="live-note">No free database lists sites by niche/CMS/age. Instead: real sites ranking for your topic, right now — press <b>Detect</b> on any row and we fetch its live homepage and detect its CMS + ad-network signals for real.</p>' +
+      $('pubOut').innerHTML = '<div class="panel"><h3>Live sites about “' + esc(q) + '”' + src('Live · SERP (DDG/Brave)') + '</h3><p class="live-note">No free database lists sites by niche/CMS/age. Instead: real sites ranking for your topic, right now — press <b>Detect</b> on any row and we fetch its live homepage and detect its CMS + ad-network signals for real.</p>' +
         table(['Domain', 'Live result', 'CMS / ad network', ''], rows.map(function (r, i) { return '<tr><td><b>' + esc(r.domain) + '</b></td><td>' + esc(r.title.slice(0, 60)) + '</td><td id="pubDet' + i + '"><span style="color:var(--muted)">not checked</span></td><td><button class="btn btn-ghost btn-sm" onclick="detectSite(\'' + esc(r.domain) + '\', \'pubDet' + i + '\', this)">Detect →</button></td></tr>'; }).join('')) + '</div>';
       saveHistory('Publisher Networks', q, rows.length + ' live sites');
     }).catch(function (e) { errorBox('pubOut', String((e && e.message) || e)); });

@@ -1,10 +1,17 @@
-/* my-seo v2 — REAL DATA layer.
+/* my-seo v2.1 — REAL DATA layer (maximised real numbers).
    Every function below fetches a FREE public source. No API key, no account,
    no trial, no payment — anywhere. If a source fails, the function returns
    { ok:false, error } and the UI shows the error + Retry, never fake data.
    Sources: PageSpeed Insights (no-key, shared quota — often 429),
-   Google Suggest, Datamuse, DuckDuckGo HTML SERP, Common Crawl Index,
-   Archive.org CDX, dns.google, allorigins / cors.lol / codetabs proxies.
+   Google Suggest, Datamuse, DuckDuckGo HTML SERP, Brave Search (fallback),
+   Common Crawl Index, Archive.org CDX, dns.google, Tranco ranks,
+   crt.sh certificates, RDAP WHOIS, ip-api geo, Google Trends (best-effort,
+   often 429), Wikimedia pageviews (best-effort, often 429),
+   DDG/Brave/Yahoo autocomplete, allorigins / cors.lol / codetabs proxies.
+   DROPPED after curl tests (do not re-add without a passing test):
+   SimilarWeb free API (403 CloudFront for every domain), Mojeek SERP
+   (200 but returns no results to datacenter IPs), Yahoo SERP (500),
+   lite.duckduckgo.com (returns a bot page with no results).
    Parsers are regex-based so they also run in Node for testing. */
 (function (global) {
   'use strict';
@@ -227,20 +234,6 @@
       })
       .catch(function (e) { return { ok: false, items: [], error: 'Datamuse failed: ' + (e.message || e) }; });
   }
-  function keywordIdeas(seed) {
-    return Promise.all([googleSuggest(seed), bingSuggest(seed), datamuse(seed)]).then(function (rs) {
-      var seen = {}, out = [];
-      rs.forEach(function (r) {
-        (r.items || []).forEach(function (k) {
-          k = String(k || '').trim().toLowerCase();
-          if (k && !seen[k]) { seen[k] = r.source; out.push({ keyword: k, source: r.source }); }
-        });
-      });
-      var errors = rs.filter(function (r) { return !r.ok; }).map(function (r) { return r.error; });
-      return { ok: out.length > 0, ideas: out, errors: errors };
-    });
-  }
-
   /* ---------- DuckDuckGo HTML SERP (free, no key) ---------- */
   function parseDDG(html) {
     var out = [], seen = {};
@@ -359,15 +352,284 @@
       if (!r.ok) return { ok: false, error: r.error };
       var locs = (r.text.match(/<loc>([^<]+)<\/loc>/gi) || []).map(function (s) { return s.replace(/<\/?loc>/gi, ''); });
       var isIndex = /<sitemapindex/i.test(r.text);
-      return { ok: true, via: r.via, isIndex: isIndex, count: locs.length, sample: locs.slice(0, 8) };
+      var mods = (r.text.match(/<lastmod>([^<]+)<\/lastmod>/gi) || []).map(function (m) { return m.replace(/<\/?lastmod>/gi, ''); }).sort();
+      return { ok: true, via: r.via, isIndex: isIndex, count: locs.length, sample: locs.slice(0, 8),
+        lastmodCount: mods.length, oldestLastmod: mods.length ? mods[0].slice(0, 10) : '', newestLastmod: mods.length ? mods[mods.length - 1].slice(0, 10) : '' };
     });
+  }
+
+
+  /* ---------- v2.1 — extra autocomplete sources (all free, no key) ---------- */
+  function ddgSuggest(q) {
+    return fetchJson('https://duckduckgo.com/ac/?q=' + encodeURIComponent(q), 10000)
+      .then(function (j) { return { ok: true, items: (j || []).map(function (x) { return x.phrase; }).filter(Boolean), source: 'DuckDuckGo Suggest' }; })
+      .catch(function (e) { return { ok: false, items: [], error: 'DuckDuckGo Suggest failed: ' + (e.message || e) }; });
+  }
+  function braveSuggest(q) {
+    return fetchJson('https://search.brave.com/api/suggest?q=' + encodeURIComponent(q), 10000)
+      .then(function (j) { return { ok: true, items: (Array.isArray(j) && j[1]) || [], source: 'Brave Suggest' }; })
+      .catch(function (e) { return { ok: false, items: [], error: 'Brave Suggest failed: ' + (e.message || e) }; });
+  }
+  function yahooSuggest(q) {
+    return fetchWithTimeout('https://search.yahoo.com/sugg/gossip/gossip-us-ura/?command=' + encodeURIComponent(q), 10000)
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then(function (txt) {
+        var out = [], m, re = /<s\s+k="([^"]+)"/g;
+        while ((m = re.exec(txt))) out.push(m[1]);
+        return { ok: true, items: out, source: 'Yahoo Suggest' };
+      })
+      .catch(function (e) { return { ok: false, items: [], error: 'Yahoo Suggest failed: ' + (e.message || e) }; });
+  }
+  /* keywordIdeas v2.1: merge 6 suggest sources, dedupe, keep first source. */
+  function keywordIdeas(seed) {
+    return Promise.all([googleSuggest(seed), bingSuggest(seed), datamuse(seed), ddgSuggest(seed), braveSuggest(seed), yahooSuggest(seed)]).then(function (rs) {
+      var seen = {}, out = [];
+      rs.forEach(function (r) {
+        (r.items || []).forEach(function (k) {
+          k = String(k || '').trim().toLowerCase();
+          if (k && !seen[k]) { seen[k] = r.source; out.push({ keyword: k, source: r.source }); }
+        });
+      });
+      var errors = rs.filter(function (r) { return !r.ok; }).map(function (r) { return r.error; });
+      return { ok: out.length > 0, ideas: out, errors: errors };
+    });
+  }
+
+  /* ---------- v2.1 — Brave SERP (fallback when DuckDuckGo bot-checks) ----------
+     Brave's web results are server-rendered: each result is
+     <div class="snippet" data-pos="N" data-type="web">…<a href="URL">…
+     <div class="title search-snippet-title" title="TITLE">. The bare
+     search URL 429s datacenter IPs; ?source=web answers 200 (verified). */
+  function parseBrave(html) {
+    var out = [], seen = {};
+    var blocks = String(html || '').split('<div class="snippet');
+    for (var i = 1; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (b.indexOf('data-type=\"web\"') === -1) continue;
+      var href = (b.match(/<a[^>]+href="(https?:\/\/[^"]+)"/) || [])[1] || '';
+      var title = (b.match(/search-snippet-title[^>]*title="([^"]+)"/) || [])[1] || '';
+      if (!href || !title) continue;
+      if (/brave\.com|search\.brave/i.test(href)) continue;
+      var key = href.replace(/\/$/, '');
+      if (seen[key]) continue; seen[key] = 1;
+      out.push({ pos: out.length + 1, title: title, url: href, domain: domainOf(href) });
+      if (out.length >= 10) break;
+    }
+    return out;
+  }
+  function braveSerp(q) {
+    var target = 'https://search.brave.com/search?q=' + encodeURIComponent(q) + '&source=web';
+    return fetchText(target, 12000).then(function (r) {
+      if (!r.ok) return { ok: false, results: [], error: 'Brave Search could not be fetched: ' + r.error };
+      var results = parseBrave(r.text);
+      if (!results.length) return { ok: false, results: [], error: 'Brave Search answered but returned no usable results (it may be showing a bot-check page).' };
+      return { ok: true, results: results, via: r.via, source: 'Brave Search' };
+    });
+  }
+  /* Unified live SERP: DuckDuckGo first, Brave on failure. Returns engine name. */
+  function serp(q) {
+    return ddgSerp(q).then(function (s) {
+      if (s.ok) { s.engine = 'DuckDuckGo'; return s; }
+      var ddgErr = s.error || 'DuckDuckGo failed';
+      return braveSerp(q).then(function (b) {
+        if (b.ok) { b.engine = 'Brave Search'; b.fallbackFrom = ddgErr; return b; }
+        return { ok: false, results: [], engine: '', error: 'Both live SERP engines failed. DuckDuckGo: ' + ddgErr + ' Brave: ' + (b.error || '') };
+      });
+    });
+  }
+  function mentionSearch(domain) {
+    var d = cleanDomain(domain);
+    return serp('"' + d + '" -site:' + d).then(function (s) {
+      if (!s.ok) return { ok: false, count: 0, pages: [], error: s.error };
+      return { ok: true, count: s.results.length, pages: s.results, engine: s.engine, via: s.via };
+    });
+  }
+
+  /* ---------- v2.1 — Tranco global rank (free, no key) ----------
+     GET /api/ranks/domain/<domain> returns 30 days of daily ranks.
+     Empty ranks[] = outside the top 1M (honest, not an error). */
+  function trancoRank(domain) {
+    var d = cleanDomain(domain);
+    return fetchJson('https://tranco-list.eu/api/ranks/domain/' + encodeURIComponent(d), 15000)
+      .then(function (j) {
+        var ranks = (j && j.ranks) || [];
+        var latest = ranks.length ? ranks[ranks.length - 1] : null;
+        return { ok: true, domain: d, inTop1M: ranks.length > 0, latestRank: latest ? latest.rank : null,
+          latestDate: latest ? latest.date : '', history: ranks.map(function (r) { return { date: r.date, rank: r.rank }; }) };
+      })
+      .catch(function (e) { return { ok: false, inTop1M: false, latestRank: null, error: 'Tranco rank failed: ' + (e.message || e) }; });
+  }
+
+  /* ---------- v2.1 — crt.sh certificates + subdomains (free, no key) ---------- */
+  function crtsh(domain) {
+    var d = cleanDomain(domain);
+    return fetchWithTimeout('https://crt.sh/?q=' + encodeURIComponent('%25.' + d) + '&output=json', 30000)
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) {
+        var certs = Array.isArray(j) ? j : [];
+        var subs = {}, issuers = {};
+        var latestExpiry = '';
+        certs.forEach(function (c) {
+          (String(c.name_value || '').split('\n')).forEach(function (n) {
+            n = n.trim().toLowerCase().replace(/^\*\./, '');
+            if (n && n !== d && n.indexOf(d) !== -1) subs[n] = 1;
+          });
+          if (c.issuer_name) issuers[c.issuer_name] = 1;
+          if (c.not_after && (!latestExpiry || c.not_after > latestExpiry)) latestExpiry = c.not_after;
+        });
+        return { ok: true, domain: d, certCount: certs.length,
+          subdomains: Object.keys(subs).sort(), subdomainCount: Object.keys(subs).length,
+          issuers: Object.keys(issuers), latestExpiry: latestExpiry ? latestExpiry.slice(0, 10) : '' };
+      })
+      .catch(function (e) { return { ok: false, certCount: 0, subdomains: [], error: 'crt.sh failed: ' + (e.message || e) + ' (crt.sh is slow — it can take 20–30s).' }; });
+  }
+
+  /* ---------- v2.1 — RDAP WHOIS: real registration date + domain age ----------
+     rdap.org redirects to the authoritative RDAP server for the TLD.
+     .com/.net also work via Verisign directly. Some TLDs (.bd) have no
+     RDAP service at all — that is reported honestly, not faked. */
+  function rdap(domain) {
+    var d = cleanDomain(domain);
+    function parse(j) {
+      var ev = {};
+      (j.events || []).forEach(function (e) { if (e.eventAction && e.eventDate) ev[e.eventAction] = e.eventDate; });
+      var registrar = '';
+      (j.entities || []).forEach(function (ent) {
+        if ((ent.roles || []).indexOf('registrar') !== -1 && ent.vcardArray) {
+          (ent.vcardArray[1] || []).forEach(function (row) { if (row[0] === 'fn') registrar = row[3]; });
+        }
+      });
+      var reg = ev.registration ? new Date(ev.registration) : null;
+      var exp = ev.expiration ? new Date(ev.expiration) : null;
+      var ageDays = reg ? Math.floor((Date.now() - reg.getTime()) / 86400000) : null;
+      return { ok: true, domain: d, registered: reg ? ev.registration.slice(0, 10) : '',
+        expires: exp ? ev.expiration.slice(0, 10) : '', registrar: registrar,
+        status: (j.status || []).slice(0, 6), ageDays: ageDays,
+        ageYears: ageDays == null ? null : +(ageDays / 365.25).toFixed(1) };
+    }
+    return fetchJson('https://rdap.org/domain/' + encodeURIComponent(d), 15000)
+      .then(parse)
+      .catch(function () {
+        var tld = d.split('.').pop();
+        var base = (tld === 'net') ? 'https://rdap.verisign.com/net/v1/domain/' : 'https://rdap.verisign.com/com/v1/domain/';
+        if (tld !== 'com' && tld !== 'net') return { ok: false, ageDays: null, error: 'No RDAP service exists for .' + tld + ' domains (rdap.org returns 404 for this TLD) — domain age cannot be measured free for this TLD.' };
+        return fetchJson(base + encodeURIComponent(d), 15000).then(parse)
+          .catch(function (e2) { return { ok: false, ageDays: null, error: 'RDAP lookup failed: ' + (e2.message || e2) }; });
+      });
+  }
+
+  /* ---------- v2.1 — full DNS + IP geolocation (free, no key) ---------- */
+  function dnsFull(domain) {
+    var d = cleanDomain(domain);
+    var types = ['A', 'AAAA', 'MX', 'NS', 'TXT', 'CNAME'];
+    return Promise.all(types.map(function (t) {
+      return fetchJson('https://dns.google/resolve?name=' + encodeURIComponent(d) + '&type=' + t, 8000)
+        .then(function (j) { return { type: t, records: (j.Answer || []).map(function (a) { return a.data; }) }; })
+        .catch(function () { return { type: t, records: [] }; });
+    })).then(function (rs) {
+      var out = { ok: true, domain: d };
+      rs.forEach(function (r) { out[r.type] = r.records; });
+      return out;
+    });
+  }
+  function ipGeo(ip) {
+    /* ipwho.is first (free, no key, HTTPS). ip-api.com second (free, no key,
+       HTTP only). Node's fetch aborted on ip-api in this VM, curl worked —
+       hence the fallback chain. */
+    return fetchJson('https://ipwho.is/' + encodeURIComponent(ip), 12000)
+      .then(function (j) {
+        if (!j.success) throw new Error('ipwho.is: ' + (j.message || 'lookup failed'));
+        return { ok: true, ip: j.ip, country: j.country, countryCode: j.country_code, city: j.city, isp: j.connection ? j.connection.isp : '', org: j.connection ? j.connection.org : '', as: j.connection ? ('AS' + j.connection.asn) : '', source: 'ipwho.is' };
+      })
+      .catch(function () {
+        return fetchJson('http://ip-api.com/json/' + encodeURIComponent(ip) + '?fields=status,country,countryCode,city,isp,org,as,query', 12000)
+          .then(function (j) {
+            if (j.status !== 'success') return { ok: false, error: 'IP lookup failed for ' + ip };
+            return { ok: true, ip: j.query, country: j.country, countryCode: j.countryCode, city: j.city, isp: j.isp, org: j.org, as: j.as, source: 'ip-api.com' };
+          })
+          .catch(function (e) { return { ok: false, error: 'IP lookup failed: ' + (e.message || e) }; });
+      });
+  }
+
+  /* ---------- v2.1 — measured fetch speed (no shared quota) ----------
+     Times the real page fetch: total ms + downloaded KB. Works even when
+     PageSpeed is 429 — a real speed number, measured by us. */
+  function measureFetch(url) {
+    var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    var now = function () { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); };
+    return fetchPage(url).then(function (r) {
+      r.ms = Math.round(now() - t0);
+      r.bytes = r.html ? r.html.length : 0;
+      r.kb = +(r.bytes / 1024).toFixed(1);
+      return r;
+    });
+  }
+
+  /* ---------- v2.1 — Google Trends (best-effort; Google 429s datacenter IPs) ----------
+     explore -> token -> widgetdata/multiline. Returns RELATIVE interest
+     0–100 (never absolute volume). On 429 the caller shows the error. */
+  function trends(q) {
+    var req = { comparisonItem: [{ keyword: q, geo: '', time: 'today 12-m' }], category: 0, property: '' };
+    var exploreUrl = 'https://trends.google.com/trends/api/explore?hl=en-US&tz=0&req=' + encodeURIComponent(JSON.stringify(req));
+    return fetchWithTimeout(exploreUrl, 15000)
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status + ' — Google Trends rate-limits free requests (429 is common from servers/VPNs; it usually works from a home browser).'); return r.text(); })
+      .then(function (txt) {
+        var j = JSON.parse(txt.replace(/^[^\{]*/, ''));
+        var w = (j.widgets || [])[0];
+        if (!w || !w.token) throw new Error('Trends returned no widget token.');
+        var req2 = { time: 'today 12-m', resolution: 'WEEK', locale: 'en-US', comparisonItem: [{ geo: {}, complexKeywordsRestriction: { keyword: [{ type: 'BROAD', value: q }] } }], requestType: 1 };
+        return fetchWithTimeout('https://trends.google.com/trends/api/widgetdata/multiline?hl=en-US&tz=0&req=' + encodeURIComponent(JSON.stringify(req2)) + '&token=' + encodeURIComponent(w.token), 15000)
+          .then(function (r2) { if (!r2.ok) throw new Error('HTTP ' + r2.status); return r2.text(); })
+          .then(function (txt2) {
+            var j2 = JSON.parse(txt2.replace(/^[^\{]*/, ''));
+            var tl = ((j2.default || {}).timelineData) || [];
+            var series = tl.map(function (p) { return { date: new Date(+p.time * 1000).toISOString().slice(0, 10), value: (p.value && p.value[0] != null) ? p.value[0] : 0 }; });
+            if (!series.length) throw new Error('Trends returned no timeline data.');
+            var vals = series.map(function (p) { return p.value; });
+            var avg = Math.round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length);
+            var peak = series.reduce(function (a, b) { return b.value > a.value ? b : a; }, series[0]);
+            return { ok: true, keyword: q, series: series, avg: avg, peak: peak.value, peakDate: peak.date, note: 'Relative interest 0–100 (100 = peak week), NOT absolute search volume.' };
+          });
+      })
+      .catch(function (e) { return { ok: false, series: [], error: 'Google Trends failed: ' + (e.message || e) }; });
+  }
+
+  /* ---------- v2.1 — Wikimedia pageviews (best-effort; 429s this VM's IP) ----------
+     Finds the matching Wikipedia article, then sums its real pageviews for
+     the last 30 days. A second real demand signal (not volume). */
+  function wikiPageviews(q) {
+    function dates() {
+      var end = new Date(); end.setDate(end.getDate() - 1);
+      var start = new Date(end); start.setDate(start.getDate() - 29);
+      function f(d) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
+      return { start: f(start), end: f(end) };
+    }
+    return fetchJson('https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=' + encodeURIComponent(q) + '&format=json&srlimit=1&origin=*', 10000)
+      .then(function (j) {
+        var hit = ((j.query || {}).search || [])[0];
+        if (!hit) return { ok: false, total: 0, error: 'No Wikipedia article matches "' + q + '" — pageviews unavailable for this keyword.' };
+        var title = hit.title.replace(/ /g, '_');
+        var d = dates();
+        return fetchJson('https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/' + encodeURIComponent(title) + '/daily/' + d.start + '/' + d.end, 10000)
+          .then(function (pv) {
+            var items = (pv.items || []);
+            var total = items.reduce(function (a, x) { return a + (x.views || 0); }, 0);
+            return { ok: true, title: hit.title, total: total, avgPerDay: items.length ? Math.round(total / items.length) : 0,
+              days: items.length, daily: items.map(function (x) { return { date: x.timestamp.slice(0, 8), views: x.views }; }) };
+          });
+      })
+      .catch(function (e) { return { ok: false, total: 0, error: 'Wikipedia pageviews failed: ' + (e.message || e) + ' (Wikimedia rate-limits some IPs — retry later or from another network).' }; });
   }
 
   global.MySeoReal = {
     cleanDomain: cleanDomain, normalizeUrl: normalizeUrl, domainOf: domainOf,
     fetchText: fetchText, fetchPage: fetchPage, parseHtml: parseHtml, parseDDG: parseDDG,
-    pageSpeed: pageSpeed, googleSuggest: googleSuggest, bingSuggest: bingSuggest,
-    datamuse: datamuse, keywordIdeas: keywordIdeas, ddgSerp: ddgSerp,
+    parseBrave: parseBrave, pageSpeed: pageSpeed, googleSuggest: googleSuggest, bingSuggest: bingSuggest,
+    datamuse: datamuse, keywordIdeas: keywordIdeas, ddgSerp: ddgSerp, braveSerp: braveSerp,
+    serp: serp, mentionSearch: mentionSearch,
+    ddgSuggest: ddgSuggest, braveSuggest: braveSuggest, yahooSuggest: yahooSuggest,
+    trancoRank: trancoRank, crtsh: crtsh, rdap: rdap, dnsFull: dnsFull, ipGeo: ipGeo,
+    measureFetch: measureFetch, trends: trends, wikiPageviews: wikiPageviews,
     ccIndex: ccIndex, archiveCdx: archiveCdx, dnsCheck: dnsCheck,
     fetchRobots: fetchRobots, fetchSitemap: fetchSitemap
   };
